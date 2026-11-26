@@ -339,3 +339,25 @@ def test_unknown_path_uses_error_format(client):
 
 def test_unknown_fields_are_ignored(client):
     assert client.post(PRE, json=pre_body(extra="x")).status_code == 201
+
+
+# ---- CORS（ブラウザから呼べるオリジン） ----
+
+def test_cors_allows_web_origin(client):
+    res = client.options(PRE, headers={
+        "Origin": "https://factor-map-web.east-10g.workers.dev",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,x-test-mode",
+    })
+    assert res.status_code == 200
+    assert res.headers["access-control-allow-origin"] == "https://factor-map-web.east-10g.workers.dev"
+
+
+def test_cors_rejects_other_origin(client):
+    res = client.options(PRE, headers={
+        "Origin": "https://example.com",
+        "Access-Control-Request-Method": "POST",
+    })
+    assert "access-control-allow-origin" not in res.headers
+    res = client.post(PRE, json=pre_body(), headers={"Origin": "https://example.com"})
+    assert "access-control-allow-origin" not in res.headers
