@@ -1,6 +1,6 @@
 """DB へのアクセス。
 
-ルーターは Database（fetch_one / execute の2つだけ）を通して DB を使う。
+ルーターは Database（fetch_one / fetch_all / execute）を通して DB を使う。
 - Workers 上で D1 のバインディング（wrangler.jsonc の "binding": "DB"）があれば D1Database
 - それ以外（ローカルの fastapi dev・テスト）は SQLiteDatabase
 """
@@ -17,6 +17,8 @@ D1_BINDING = "DB"
 
 class Database(Protocol):
     async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> dict | None: ...
+
+    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[dict]: ...
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
         """SQL を実行し、変更した行数を返す。"""
@@ -38,6 +40,9 @@ class SQLiteDatabase:
     async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> dict | None:
         row = self.conn.execute(sql, params).fetchone()
         return dict(row) if row else None
+
+    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
         cur = self.conn.execute(sql, params)
@@ -66,6 +71,10 @@ class D1Database:
     async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> dict | None:
         row = _to_py(await self._statement(sql, params).first())
         return dict(row) if row else None
+
+    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[dict]:
+        result = _to_py(await self._statement(sql, params).all())
+        return [dict(_to_py(r)) for r in (result or {}).get("results") or []]
 
     async def execute(self, sql: str, params: Sequence[Any] = ()) -> int:
         result = _to_py(await self._statement(sql, params).run())

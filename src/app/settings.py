@@ -13,6 +13,7 @@ from fastapi import Request
 DEFAULTS = {
     "FORCE_TEST_MODE": "true",   # true の間は全件 is_test=1。検証開始時に false にする
     "ENABLE_GROUP_B": "false",   # true で A／B をランダムに振る
+    "ADMIN_TOKEN": "",           # 管理画面（/api/v1/admin/*）の合言葉。空の間は管理 API を使えない
 }
 
 

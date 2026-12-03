@@ -70,6 +70,19 @@ uv run pywrangler deploy
 | POST | `/api/v1/surveys/pre` | 利用同意＋事前アンケート（診断IDを発行） |
 | POST | `/api/v1/factor-analyses` | 診断（20問の採点・保存・結果を返す） |
 | POST | `/api/v1/surveys/post` | 事後アンケート |
+| GET | `/api/v1/admin/summary?include_test=false` | 管理画面用の集計（要 `Authorization: Bearer <ADMIN_TOKEN>`）。factor-map-web の `/admin` から呼ぶ |
+
+### 管理画面（集計 API）
+
+- 合言葉 `ADMIN_TOKEN` を設定するまでは 503 を返し、使えない。本番は **Secret** として設定する（`wrangler.jsonc` や Git には書かない）:
+
+```powershell
+npx wrangler secret put ADMIN_TOKEN     # 長いランダムな文字列を入れる
+```
+
+- 画面は factor-map-web の `https://<web のドメイン>/admin`。合言葉を入れると表示され、60 秒ごとに自動で取り直す（タブが裏にある間は止まる）。
+- 1 回の呼び出しで D1 は `SELECT` 1 回（全行を 1 回読むだけ）。集計は Python で行う。D1 は読んだ行数で課金されるので、項目ごとに集計 SQL を流す形にはしない。
+- 返すのは集計値と感想の本文だけ（`diagnosis_id` は返さない）。
 
 仕様は Box の `10_アプリ開発/API仕様書.xlsx`（API-01〜03）。テーブル定義は `db/schema.sql`。
 
@@ -104,6 +117,7 @@ uv run pytest -k post                          # 名前に post を含むテス�
 |---|---|
 | `tests/test_api.py` | 3本の API（入力チェック、DBへの保存内容、送信の順番、再送信、A群／B群） |
 | `tests/test_scoring.py` | 採点（四捨五入、表示ルール、つながり） |
+| `tests/test_admin.py` | 管理画面用の集計 API（合言葉、件数・分布・事前事後の集計、テストデータの除外、日本時間の日付） |
 | `tests/test_db.py` | DB の選び方（D1 があれば D1）と、D1 用クラスの動き（D1 と同じ呼び方をする偽物で確認） |
 | `tests/conftest.py` | テスト用の DB と、リクエストの見本（`pre_body` / `answers` / `post_body`） |
 
@@ -175,6 +189,7 @@ npx wrangler d1 execute factor-map-db --local --command "SELECT diagnosis_id, st
 |---|---|---|
 | `FORCE_TEST_MODE` | `true` | `true` の間は**全件 `is_test=1`**（テストデータ）で保存する。**検証を始めるときに `false` にする**。`false` でも、ヘッダー `X-Test-Mode: 1`（画面 URL の `?test=1`）付きの回答はテストデータになる |
 | `ENABLE_GROUP_B` | `false` | `true` にすると事前アンケートで A／B をランダムに振る |
+| `ADMIN_TOKEN` | （空） | 管理画面の合言葉。空の間は管理 API（`/api/v1/admin/*`）を使えない。本番は `wrangler secret put` で設定 |
 | `FACTOR_MAP_SQLITE` | `local.db` | ローカルで使う SQLite ファイルのパス。D1 を使うかどうかは環境変数ではなく、Workers で動いているか（D1 のバインディングがあるか）で決まる |
 
 **本番（Workers）では**、`FORCE_TEST_MODE`・`ENABLE_GROUP_B` を Cloudflare のダッシュボードで設定する（factor-map-api → Settings → Variables and Secrets、種類は Text）。

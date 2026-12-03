@@ -44,6 +44,10 @@ class FakeStatement:
         changes = await self.d1.sqlite.execute(self.sql, self.params)
         return {"success": True, "meta": {"changes": changes}}
 
+    async def all(self):
+        self.d1.calls.append(("all", self.sql))
+        return {"success": True, "results": await self.d1.sqlite.fetch_all(self.sql, self.params), "meta": {}}
+
 
 def test_get_db_uses_d1_when_binding_exists():
     binding = FakeD1()
@@ -85,6 +89,20 @@ def test_full_flow_through_d1_adapter():
     assert tuple(row) == ("completed", 5, 4)
     kinds = {k for k, _ in fake.calls}
     assert kinds == {"first", "run"}
+
+
+def test_admin_summary_through_d1_adapter(monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "t")
+    fake = FakeD1()
+    app.dependency_overrides[get_db] = lambda: D1Database(fake)
+    try:
+        client = TestClient(app)
+        client.post("/api/v1/surveys/pre", json=pre_body())
+        res = client.get("/api/v1/admin/summary", headers={"Authorization": "Bearer t"})
+        assert res.status_code == 200 and res.json()["totals"]["started"] == 1
+    finally:
+        app.dependency_overrides.clear()
+    assert [k for k, _ in fake.calls].count("all") == 1  # 1 リクエストで読むのは 1 回だけ
 
 
 def test_d1_converts_js_like_results():
