@@ -70,6 +70,79 @@ def _counts(rows: list[dict], col: str) -> dict[str, int]:
     return dict(Counter(str(r[col]) for r in rows if r[col] is not None))
 
 
+# ---------------------------------------------------------------- 事前 ⇔ 事後（同じ人の回答どうしで比べる）
+PAIRED_ITEMS = {"explain": ("pre_explain", "post_explain"), "relation": ("pre_relation", "post_relation")}
+AGE_GROUPS = ["20s", "30s", "40s", "50plus", "no_answer", None]  # None = 年代を選ばなかった（任意項目）
+SCALE = range(1, 6)
+
+# t 分布の 97.5% 点（自由度 1〜30）。31 以上は 40/60/120 の値から近い方、それより大きければ 1.96
+_T975 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+         2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042]
+
+
+def _t975(df: int) -> float:
+    if df <= 30:
+        return _T975[df - 1]
+    return 2.021 if df <= 40 else 2.000 if df <= 60 else 1.980 if df <= 120 else 1.960
+
+
+def _round(v: float | None, digits: int = 2) -> float | None:
+    return None if v is None else round(v, digits)
+
+
+def paired_item(rows: list[dict], pre_col: str, post_col: str) -> dict:
+    """1 項目分の事前・事後の比較。事前・事後の両方に答えた人だけを使う。"""
+    pairs = [(r[pre_col], r[post_col]) for r in rows if r[pre_col] is not None and r[post_col] is not None]
+    n = len(pairs)
+    diffs = [post - pre for pre, post in pairs]
+    mean = sum(diffs) / n if n else None
+    sd = (sum((d - mean) ** 2 for d in diffs) / (n - 1)) ** 0.5 if n >= 2 else None
+    half = _t975(n - 1) * sd / n ** 0.5 if sd is not None else None
+    return {
+        "n": n,
+        "pre_mean": _round(sum(p for p, _ in pairs) / n) if n else None,
+        "post_mean": _round(sum(q for _, q in pairs) / n) if n else None,
+        "change_mean": _round(mean),
+        "change_sd": _round(sd),
+        # 平均の変化の 95% 信頼区間（t 分布）。人数が少ないうちは幅が広くなる
+        "ci_low": _round(mean - half) if half is not None else None,
+        "ci_high": _round(mean + half) if half is not None else None,
+        # 効果量 dz（平均の変化 ÷ 変化の標準偏差）。目安 0.2 小・0.5 中・0.8 大
+        "effect_size": _round(mean / sd) if sd else None,
+        "improved": sum(d > 0 for d in diffs),
+        "same": sum(d == 0 for d in diffs),
+        "worsened": sum(d < 0 for d in diffs),
+        "change_hist": {str(k): diffs.count(k) for k in range(-4, 5)},
+        # matrix[事前-1][事後-1] = 人数
+        "matrix": [[sum(1 for p, q in pairs if p == a and q == b) for b in SCALE] for a in SCALE],
+        "pre_dist": [sum(1 for p, _ in pairs if p == v) for v in SCALE],
+        "post_dist": [sum(1 for _, q in pairs if q == v) for v in SCALE],
+    }
+
+
+def pre_post_detail(completed: list[dict]) -> dict:
+    def block(rs: list[dict]) -> dict:
+        return {
+            "n": len(rs),
+            "items": {key: paired_item(rs, *cols) for key, cols in PAIRED_ITEMS.items()},
+            "by_age": [
+                {
+                    "age_group": age,
+                    **{key: {k: v for k, v in paired_item([r for r in rs if r["age_group"] == age], *cols).items()
+                             if k in ("n", "pre_mean", "post_mean", "change_mean")}
+                       for key, cols in PAIRED_ITEMS.items()},
+                }
+                for age in AGE_GROUPS
+            ],
+        }
+
+    return {
+        "all": block(completed),
+        "A": block([r for r in completed if r["grp"] == "A"]),
+        "B": block([r for r in completed if r["grp"] == "B"]),
+    }
+
+
 def summarize(rows: list[dict], *, include_test: bool, now: datetime) -> dict:
     answered = [r for r in rows if r["status"] in ("answered", "completed")]
     completed = [r for r in rows if r["status"] == "completed"]
@@ -138,6 +211,7 @@ def summarize(rows: list[dict], *, include_test: bool, now: datetime) -> dict:
             **{col: _counts(completed, col) for col in POST_ITEMS},
         },
         "pre_post": pre_post,
+        "pre_post_detail": pre_post_detail(completed),
         "comments": [
             {
                 "post_at": r["post_at"],

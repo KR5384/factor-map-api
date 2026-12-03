@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.routers.admin import summarize
+from app.routers.admin import paired_item, summarize
 from conftest import answers, post_body, pre_body
 
 SUMMARY = "/api/v1/admin/summary"
@@ -99,6 +99,40 @@ def test_test_data_is_excluded_unless_requested(client):
     start(client, headers={"X-Test-Mode": "1"})
     assert client.get(SUMMARY, headers=AUTH).json()["totals"]["started"] == 1
     assert client.get(SUMMARY, params={"include_test": "true"}, headers=AUTH).json()["totals"]["started"] == 2
+
+
+def test_paired_item_statistics():
+    rows = [{"a": pre, "b": post} for pre, post in [(1, 3), (2, 4), (3, 3), (4, 3), (2, None)]]
+    item = paired_item(rows, "a", "b")
+    assert item["n"] == 4  # 事後が空の人は除く
+    assert (item["pre_mean"], item["post_mean"]) == (2.5, 3.25)
+    assert item["change_mean"] == 0.75  # 変化は +2, +2, 0, -1
+    assert item["change_sd"] == 1.5
+    assert (item["ci_low"], item["ci_high"]) == (-1.64, 3.14)  # 0.75 ± 3.182 × 1.5 / 2
+    assert item["effect_size"] == 0.5
+    assert (item["improved"], item["same"], item["worsened"]) == (2, 1, 1)
+    assert item["change_hist"]["2"] == 2 and item["change_hist"]["-1"] == 1 and item["change_hist"]["4"] == 0
+    assert item["matrix"][0][2] == 1 and item["matrix"][3][2] == 1  # 1→3、4→3
+    assert item["pre_dist"] == [1, 1, 1, 1, 0] and item["post_dist"] == [0, 0, 3, 1, 0]
+
+
+def test_paired_item_with_too_few_people():
+    assert paired_item([], "a", "b")["change_mean"] is None
+    one = paired_item([{"a": 2, "b": 4}], "a", "b")
+    assert one["change_mean"] == 2.0 and one["ci_low"] is None and one["effect_size"] is None
+
+
+def test_pre_post_detail_by_group_and_age(client, monkeypatch):
+    monkeypatch.setenv("ENABLE_GROUP_B", "false")
+    a = start(client, pre_explain=2, pre_relation=2, age_group="20s")
+    diagnose(client, a)
+    finish(client, a, post_explain=4, post_relation=3)
+    start(client, pre_explain=1)  # 事後まで進んでいない人は比較に入れない
+    detail = client.get(SUMMARY, headers=AUTH).json()["pre_post_detail"]
+    assert detail["all"]["n"] == detail["A"]["n"] == 1 and detail["B"]["n"] == 0
+    assert detail["all"]["items"]["explain"]["change_mean"] == 2.0
+    age20 = next(x for x in detail["all"]["by_age"] if x["age_group"] == "20s")
+    assert age20["relation"] == {"n": 1, "pre_mean": 2.0, "post_mean": 3.0, "change_mean": 1.0}
 
 
 def test_daily_uses_japan_time():
