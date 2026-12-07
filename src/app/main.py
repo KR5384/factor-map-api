@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.errors import register_error_handlers
-from app.routers import admin, diagnoses, items
+from app.routers import admin, diagnoses, items, stats
 
 app = FastAPI(title="factor-map-api")
 
@@ -18,6 +18,7 @@ register_error_handlers(app)
 app.include_router(items.router)
 app.include_router(diagnoses.router)
 app.include_router(admin.router)
+app.include_router(stats.router)
 
 
 @app.get("/")
