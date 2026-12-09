@@ -70,7 +70,6 @@ uv run pywrangler deploy
 | POST | `/api/v1/surveys/pre` | 利用同意＋事前アンケート（診断IDを発行） |
 | POST | `/api/v1/factor-analyses` | 診断（20問の採点・保存・結果を返す） |
 | POST | `/api/v1/surveys/post` | 事後アンケート |
-| GET | `/api/v1/stats/hidden-map` | 診断途中の Tips「隠れもやもやマップ」の集計（認証なし。1 時間ごとに集計し直す。下記） |
 | GET | `/api/v1/admin/summary?include_test=false` | 管理画面用の集計（要 `Authorization: Bearer <ADMIN_TOKEN>`）。factor-map-web の `/admin` から呼ぶ |
 
 ### 管理画面（集計 API）
@@ -85,19 +84,6 @@ npx wrangler secret put ADMIN_TOKEN     # 長いランダムな文字列を入�
 - 事前 ⇔ 事後の比較（`pre_post_detail`）は、事前・事後の両方に答えた同じ人どうしで集計する（全体／A群／B群、年代別）。平均の変化の 95% 信頼区間は t 分布、効果量は dz（平均の変化 ÷ 変化の標準偏差）。
 - 1 回の呼び出しで D1 は `SELECT` 1 回（全行を 1 回読むだけ）。集計は Python で行う。D1 は読んだ行数で課金されるので、項目ごとに集計 SQL を流す形にはしない。
 - 返すのは集計値と感想の本文だけ（`diagnosis_id` は返さない）。
-
-### 隠れもやもやマップ（Tips 用の集計 API）
-
-- 分類ごとに「事前アンケートで選んだ割合」「隠れ率（結果に出た人のうち事前に選んでいなかった割合）」「いちばん強く出た人数」と、隠れ型／自覚型の区分（全分類の平均で区切る）を返す。中身は `src/app/routers/stats.py` の先頭のコメント。
-- 集計対象は本番データ（`is_test = 0`）で診断まで終えた人、全期間。`X-Test-Mode: 1` を付けるとテストデータも含める（本番前の画面確認用）。
-- 1 時間に 1 回だけ全件を読んで集計し、`hidden_map_snapshots` に保存して使い回す。保存した集計は消さない（`diagnoses.tips_snapshot_at` から、その人が見た数字をたどれる）。
-- 集計対象が 30 人未満の間は `available: false` で、分類ごとの数字は返さない。
-- 画面が Tips で何を見せたかは、API-02 の `tips_variant`・`tips_snapshot_at` で受け取り、`diagnoses` に保存する。
-- **既にある D1 には、デプロイの前に 1 回だけ項目を足す**（新しく作る DB は `db/schema.sql` だけでよい）:
-
-```powershell
-npx wrangler d1 execute factor-map-db --remote --file=db/migrations/20261207_hidden_map.sql
-```
 
 仕様は Box の `10_アプリ開発/API仕様書.xlsx`（API-01〜03）。テーブル定義は `db/schema.sql`。
 

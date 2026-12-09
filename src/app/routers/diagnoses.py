@@ -101,8 +101,7 @@ async def post_factor_analysis(body: FactorAnalysisIn, db: Database = Depends(ge
         raise already_submitted()
 
     result = score(answers)
-    tips = {"tips_variant": body.tips_variant, "tips_snapshot_at": body.tips_snapshot_at}
-    cols = {**answers, **result.to_columns(), **tips, "answered_at": now_utc(), "status": "answered"}
+    cols = {**answers, **result.to_columns(), "answered_at": now_utc(), "status": "answered"}
     if await update_row(db, body.diagnosis_id, "pre_done", cols) == 0:
         raise already_submitted()
     return result.to_response(body.diagnosis_id)

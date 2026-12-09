@@ -72,10 +72,6 @@ CREATE TABLE IF NOT EXISTS diagnoses (
   low_moyamoya     INTEGER CHECK (low_moyamoya IN (0,1)),
   answered_at      TEXT,
 
-  -- 診断途中の Tips（隠れもやもやマップ。2026-12-07 追加）。Tips を出していなければ NULL
-  tips_variant     TEXT CHECK (tips_variant IN ('aware','hidden','other','generic','no_data')),
-  tips_snapshot_at TEXT,                 -- 見せた集計の generated_at（hidden_map_snapshots と対応）
-
   -- 事後アンケート
   post_explain     INTEGER CHECK (post_explain BETWEEN 1 AND 5),
   post_relation    INTEGER CHECK (post_relation BETWEEN 1 AND 5),
@@ -87,11 +83,3 @@ CREATE TABLE IF NOT EXISTS diagnoses (
 
 CREATE INDEX IF NOT EXISTS idx_diagnoses_created ON diagnoses (created_at);
 CREATE INDEX IF NOT EXISTS idx_diagnoses_status  ON diagnoses (is_test, status);
-
--- 隠れもやもやマップの集計（1 時間ごと。消さずに残す）。scope は prod（本番データ）／test（テストも含む）
-CREATE TABLE IF NOT EXISTS hidden_map_snapshots (
-  scope        TEXT NOT NULL CHECK (scope IN ('prod','test')),
-  generated_at TEXT NOT NULL,
-  body         TEXT NOT NULL,            -- GET /api/v1/stats/hidden-map の応答（JSON）
-  PRIMARY KEY (scope, generated_at)
-);

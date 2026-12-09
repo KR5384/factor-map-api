@@ -52,19 +52,9 @@ class PreSurveyIn(BaseModel):
 Answers = create_model("Answers", **{q: (Scale5, ...) for q in QUESTION_KEYS})
 
 
-TipsVariant = Literal["aware", "hidden", "other", "generic", "no_data"]
-Timestamp = Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")]
-
-
 class FactorAnalysisIn(BaseModel):
     diagnosis_id: DiagnosisId
     answers: Answers
-    # 診断途中の Tips（隠れもやもやマップ）で何を見せたか。Tips を出していなければ送らない
-    #   aware   = 選んだ分類がすべて自覚型        hidden  = 隠れ型を1つ以上選んでいる
-    #   other   = どちらにも当たらない             generic = 分類を選んでいない（98・99）
-    #   no_data = 人数不足・取得失敗で図を出さず、一般的な文だけ見せた
-    tips_variant: TipsVariant | None = None
-    tips_snapshot_at: Timestamp | None = None  # 見せた集計の generated_at
 
 
 class PostSurveyIn(BaseModel):
